@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f2f0e8" />
+  <meta name="description" content="Kestrel — interactive rainfall anomaly pipeline. Live event flow, what-if simulator, and runnable terminal." />
+  <title>Kestrel — Rainfall Anomaly Pipeline</title>
+  <link rel="icon" type="image/svg+xml" href="assets/kestrel-mark.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Syne:wght@600;700;800&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-theme="light">
+  <div class="bg-layers" aria-hidden="true">
+    <div class="bg-glow bg-glow-1"></div>
+    <div class="bg-glow bg-glow-2"></div>
+    <div class="bg-noise"></div>
+    <canvas id="bgCanvas"></canvas>
+  </div>
+
+  <div class="app">
+    <header class="nav">
+      <div class="nav-brand">
+        <span class="brand">KESTREL<sup>®</sup></span>
+        <span class="brand-sub">Rainfall anomaly pipeline</span>
+      </div>
+
+      <nav class="nav-tabs" role="tablist">
+        <button class="tab active" data-tab="flow" role="tab" aria-selected="true">Flow</button>
+        <button class="tab" data-tab="inspect" role="tab" aria-selected="false">Inspect</button>
+        <button class="tab" data-tab="run" role="tab" aria-selected="false">Run</button>
+      </nav>
+
+      <div class="nav-right">
+        <div class="source-switch" role="group" aria-label="Data source">
+          <button class="src active" data-src="mock" title="Simulated telemetry — zero backend cost">Mock</button>
+          <button class="src" data-src="live" title="Try SSE API at :8765, fallback to simulated live">Live</button>
+        </div>
+        <span class="live-badge" id="liveBadge"><i></i> MOCK</span>
+        <button class="btn-ghost" id="tourBtn">Guided tour</button>
+        <button class="icon-btn" id="themeBtn" aria-label="Toggle theme">◐</button>
+      </div>
+    </header>
+
+    <section class="kpi-strip" aria-label="Key metrics">
+      <div class="kpi" data-tip="Hourly observations published by producer to rainfall.raw">
+        <span class="kpi-label">Events / hr</span>
+        <span class="kpi-val" data-kpi="events">—</span>
+        <span class="kpi-sub">Jakarta · hourly</span>
+      </div>
+      <div class="kpi" data-tip="Fraction of events classified as anomaly (≥ 1.5 mm)">
+        <span class="kpi-label">Anomaly rate</span>
+        <span class="kpi-val" data-kpi="anomaly">—<small>%</small></span>
+        <span class="kpi-sub">≥ 1.5 mm threshold</span>
+      </div>
+      <div class="kpi" data-tip="Mean Random Forest confidence across scored events">
+        <span class="kpi-label">Avg confidence</span>
+        <span class="kpi-val" data-kpi="conf">—<small>%</small></span>
+        <span class="kpi-sub">Random Forest</span>
+      </div>
+      <div class="kpi" data-tip="95th percentile of historical hourly precipitation">
+        <span class="kpi-label">Threshold</span>
+        <span class="kpi-val" data-kpi="thr">1.5<small>mm</small></span>
+        <span class="kpi-sub">95th percentile</span>
+      </div>
+      <div class="kpi kpi-spark" data-tip="Spark Structured Streaming micro-batch latency (local[*])">
+        <span class="kpi-label">Spark latency</span>
+        <span class="kpi-val" data-kpi="lat">—<small>ms</small></span>
+        <span class="kpi-sub">local[*] mode</span>
+      </div>
+    </section>
+
+    <section class="stage" data-stage="flow">
+      <div class="stage-intro">
+        <h1>One event.<br /><em>Four systems.</em></h1>
+        <p>Watch a single Jakarta rainfall observation move through producer → Kafka → Spark ML → predictions. Click any node to inspect its live payload. Drag nodes to re-layout the canvas.</p>
+      </div>
+
+      <div class="flow-controls">
+        <button class="btn primary" id="playBtn"><span>▶</span> Play</button>
+        <button class="btn" id="stepBtn">Step</button>
+        <button class="btn" id="resetBtn">Reset</button>
+        <button class="btn" id="injectBtn">Inject anomaly</button>
+      </div>
+
+      <div class="flow-shell" id="flowShell">
+        <div class="flow-grid" id="flowGrid">
+          <button class="node" data-node="source">
+            <div class="node-head">
+              <span class="node-name">Producer</span>
+              <span class="node-pulse"></span>
+            </div>
+            <div class="node-icon">↗</div>
+            <p class="node-sub">Python · Open-Meteo</p>
+            <div class="node-meta">
+              <span><b>topic</b> rainfall.raw</span>
+              <span><b>rate</b> 1 / 3 s</span>
+            </div>
+          </button>
+          <button class="node" data-node="transport">
+            <div class="node-head">
+              <span class="node-name">Kafka</span>
+              <span class="node-pulse"></span>
+            </div>
+            <div class="node-icon k">K</div>
+            <p class="node-sub">KRaft · single broker</p>
+            <div class="node-meta">
+              <span><b>partition</b> 0</span>
+              <span><b>offset</b> 142</span>
+            </div>
+          </button>
+          <button class="node" data-node="compute">
+            <div class="node-head">
+              <span class="node-name">Spark</span>
+              <span class="node-pulse"></span>
+            </div>
+            <div class="node-icon s">✳</div>
+            <p class="node-sub">Streaming · RF</p>
+            <div class="node-meta">
+              <span><b>mode</b> local[*]</span>
+              <span><b>threshold</b> 1.5 mm</span>
+            </div>
+          </button>
+          <button class="node" data-node="sink">
+            <div class="node-head">
+              <span class="node-name">Predictions</span>
+              <span class="node-pulse"></span>
+            </div>
+            <div class="node-icon r">▤</div>
+            <p class="node-sub">rainfall.predictions</p>
+            <div class="node-meta">
+              <span><b>consumer</b> SSE :8765</span>
+              <span><b>verdict</b> 1.0 / 0.0</span>
+            </div>
+          </button>
+        </div>
+        <svg class="flow-paths" id="flowPaths" aria-hidden="true"></svg>
+        <div class="flow-traveler" id="flowTraveler"></div>
+      </div>
+
+      <div class="payload-panel">
+        <div class="payload-head">
+          <div>
+            <span class="payload-title" id="payloadTitle">Producer payload</span>
+            <span class="payload-topic" id="payloadTopic">rainfall.raw</span>
+          </div>
+          <div class="payload-actions">
+            <button class="btn-mini" id="copyPayload">Copy JSON</button>
+          </div>
+        </div>
+        <div class="payload-body">
+          <pre class="payload-json" id="payloadJson"></pre>
+          <aside class="payload-diff">
+            <span class="diff-label">Changes at this stage</span>
+            <div class="diff-list" id="diffList"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="stage" data-stage="inspect" hidden>
+      <div class="stage-intro">
+        <h1>Inspect the verdict.</h1>
+        <p>Every event comes with a Random Forest probability. Filter by anomaly, scrub the timeline, or drag the what-if slider to see how the model reacts.</p>
+      </div>
+
+      <div class="inspect-bar">
+        <div class="filter-pills" role="group" aria-label="Filter events">
+          <button class="pill active" data-filter="all">All</button>
+          <button class="pill" data-filter="anomaly">Anomaly only</button>
+          <button class="pill" data-filter="normal">Normal</button>
+        </div>
+        <div class="timeline-mini" id="timelineMini" aria-label="Event timeline"></div>
+        <button class="btn-mini" id="copySnapshot">Copy snapshot</button>
+      </div>
+
+      <div class="inspect-grid">
+        <aside class="event-list" id="eventList"></aside>
+        <div class="event-detail" id="eventDetail"></div>
+      </div>
+
+      <div class="chart-panel">
+        <div class="chart-head">
+          <span class="chart-title">Precipitation vs confidence</span>
+          <div class="chart-legend">
+            <span><i class="lg-mm"></i> precipitation (mm)</span>
+            <span><i class="lg-anom"></i> anomaly probability</span>
+            <span><i class="lg-thr"></i> threshold 1.5 mm</span>
+          </div>
+        </div>
+        <div class="chart-wrap" id="chartWrap">
+          <svg id="inspectChart" viewBox="0 0 1000 260" preserveAspectRatio="none"></svg>
+          <div class="chart-tooltip" id="chartTooltip" hidden></div>
+        </div>
+      </div>
+
+      <div class="whatif">
+        <div class="whatif-head">
+          <span class="whatif-title">What-if simulator</span>
+          <span class="whatif-sub" id="whatifMode">Drag precipitation to test the model verdict live</span>
+        </div>
+        <div class="whatif-body">
+          <div class="whatif-slider-wrap">
+            <input type="range" id="whatifSlider" min="0" max="10" step="0.1" value="2.9" />
+            <div class="whatif-ticks">
+              <span>0 mm</span>
+              <span>1.5 mm threshold</span>
+              <span>10 mm</span>
+            </div>
+          </div>
+          <div class="whatif-readout">
+            <div class="whatif-value" id="whatifValue">2.9 mm</div>
+            <span class="verdict-badge" id="whatifVerdict">ANOMALY?</span>
+            <div class="prob-bar">
+              <i class="normal" id="whatifBarNormal"></i>
+              <i class="anomaly" id="whatifBarAnomaly"></i>
+            </div>
+            <div class="prob-legend">
+              <span id="whatifLegNormal">Normal 1.1% (approx)</span>
+              <span id="whatifLegAnomaly">Anomaly 98.9% (approx)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="stage" data-stage="run" hidden>
+      <div class="stage-intro">
+        <h1>Bring the stack online.</h1>
+        <p>Runnable commands for the full pipeline. Click a card to append the command and expected output to the terminal. Or hit Run all.</p>
+      </div>
+
+      <div class="run-controls">
+        <button class="btn primary" id="runAllBtn">▶ Run all</button>
+        <button class="btn" id="pauseTermBtn">Pause</button>
+        <button class="btn" id="clearTermBtn">Clear</button>
+        <button class="btn" id="copyTermBtn">Copy log</button>
+      </div>
+
+      <div class="terminal">
+        <div class="term-head">
+          <span class="term-dots"><i></i><i></i><i></i></span>
+          <span class="term-title">kestrel / local terminal</span>
+          <span class="term-status" id="termStatus">idle</span>
+        </div>
+        <div class="term-body" id="termBody"></div>
+      </div>
+
+      <div class="run-grid">
+        <button class="run-card" data-cmd="compose">
+          <span class="run-name">Start cluster</span>
+          <code>docker compose --profile master up -d</code>
+          <span class="run-meta">kafka · spark-master · spark-worker · jupyter</span>
+        </button>
+        <button class="run-card" data-cmd="producer">
+          <span class="run-name">Start producer</span>
+          <code>python scripts/rainfall_producer.py</code>
+          <span class="run-meta">fetch Open-Meteo → rainfall.raw</span>
+        </button>
+        <button class="run-card" data-cmd="stream">
+          <span class="run-name">Start inference</span>
+          <code>spark-submit --master local[*] ... stream</code>
+          <span class="run-meta">rainfall.raw → rainfall.predictions</span>
+        </button>
+        <button class="run-card" data-cmd="api">
+          <span class="run-name">Start API + UI</span>
+          <code>python scripts/rainfall_dashboard_api.py</code>
+          <span class="run-meta">SSE :8765 · frontend :5173</span>
+        </button>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span>Kestrel® — a rainfall ML pipeline in motion</span>
+      <span>Jakarta / ID — 2026</span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

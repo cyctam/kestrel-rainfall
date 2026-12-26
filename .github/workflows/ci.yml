@@ -1,0 +1,38 @@
+name: Kestrel CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate project
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate Python sources
+        run: |
+          python -m compileall -q examples scripts
+
+      - name: Validate shell scripts
+        run: |
+          bash -n scripts/smoke-test.sh
+          bash -n jupyter/start.sh
+
+      - name: Validate Docker Compose
+        run: docker compose --profile master config --quiet
+
+      - name: Check whitespace and patch integrity
+        run: git diff --check
